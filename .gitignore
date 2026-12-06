@@ -1,0 +1,46 @@
+# Кэш Python
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Виртуальные окружения
+.venv/
+venv/
+env/
+ENV/
+
+# Сборка и пакеты
+build/
+dist/
+*.egg-info/
+.eggs/
+*.egg
+
+# Кэш инструментов и покрытие
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.tox/
+.nox/
+.coverage
+.coverage.*
+htmlcov/
+coverage.xml
+
+# Ноутбуки
+.ipynb_checkpoints/
+
+# Локальные настройки и секреты
+.env
+.env.*
+!.env.example
+!.env.sample
+
+# IDE и системные файлы
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+
+# Логи
+*.log

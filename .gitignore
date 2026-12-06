@@ -36,6 +36,7 @@ coverage.xml
 # Веса моделей и вычисляемый кэш
 /artifacts/checkpoints/
 /artifacts/cache/
+/artifacts/predictions/
 
 # Локальные настройки и секреты
 .env

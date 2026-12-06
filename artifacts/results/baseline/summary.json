@@ -1,0 +1,15 @@
+{
+  "model": "baseline",
+  "parameters": 217434,
+  "epochs": 12,
+  "best_epoch": 11,
+  "validation_roc_auc": 0.8780496365095536,
+  "train_seconds": 458.67061741498765,
+  "validation_seconds": 414.03708229001495,
+  "cache_seconds": 611.9723170829966,
+  "train_records": 28324,
+  "validation_records": 7225,
+  "validation_windows": 42484,
+  "evaluated_species": 195,
+  "device": "mps"
+}

@@ -1,3 +1,4 @@
+import argparse
 import ast
 import hashlib
 import json
@@ -11,6 +12,7 @@ import torch
 from torch import nn
 from torch.utils.data import DataLoader
 
+from birdsound.augmentations import SPEC_AUGMENT_CONFIG, MIXUP_CONFIG, augment_batch
 from birdsound.dataset import SpectrogramDataset, prepare_cache
 from birdsound.metrics import macro_roc_auc, species_roc_auc
 from birdsound.model import BirdCNN
@@ -32,12 +34,14 @@ def synchronize(device):
         torch.cuda.synchronize()
 
 
-def train_epoch(model, loader, optimizer, criterion, device):
+def train_epoch(model, loader, optimizer, criterion, device, augmentation_rng=None):
     model.train()
     total_loss = 0.0
     total = 0
     for features, targets, _ in loader:
         features, targets = features.to(device), targets.to(device)
+        if augmentation_rng is not None:
+            features, targets = augment_batch(features, targets, augmentation_rng)
         optimizer.zero_grad(set_to_none=True)
         logits = model(features)
         loss = criterion(logits, targets)
@@ -71,7 +75,9 @@ def evaluate(model, loader, targets, criterion, device):
     return total_loss / total, predictions
 
 
-def run_baseline(data_dir, artifacts_dir, split_path, epochs=12, batch_size=64, workers=4, seed=42):
+def run_experiment(data_dir, artifacts_dir, split_path, epochs=12, batch_size=64, workers=4, seed=42, experiment='baseline'):
+    if experiment not in {'baseline', 'augmented'}:
+        raise ValueError('Неизвестный эксперимент')
     data_dir, artifacts_dir, split_path = Path(data_dir), Path(artifacts_dir), Path(split_path)
     random.seed(seed)
     np.random.seed(seed)
@@ -92,8 +98,8 @@ def run_baseline(data_dir, artifacts_dir, split_path, epochs=12, batch_size=64, 
     assert train_authors.isdisjoint(validation_authors)
     targets = make_targets(records, labels)
     train_targets, validation_targets = targets[train_mask], targets[validation_mask]
-    result_dir = artifacts_dir / 'results' / 'baseline'
-    checkpoint_dir = artifacts_dir / 'checkpoints' / 'baseline'
+    result_dir = artifacts_dir / 'results' / experiment
+    checkpoint_dir = artifacts_dir / 'checkpoints' / experiment
     prediction_dir = artifacts_dir / 'predictions'
     for directory in [result_dir, checkpoint_dir, prediction_dir]:
         directory.mkdir(parents=True, exist_ok=True)
@@ -107,7 +113,11 @@ def run_baseline(data_dir, artifacts_dir, split_path, epochs=12, batch_size=64, 
         'train_sampling': 'one random nonoverlapping 5-second window per recording per epoch',
         'validation_aggregation': 'mean probability over all nonoverlapping 5-second windows',
         'normalization': 'clip log-mel dB to [-80, 20], then (x + 30) / 30',
-        'loss': 'BCEWithLogitsLoss without class weights', 'augmentations': [],
+        'loss': 'BCEWithLogitsLoss without class weights',
+        'augmentations': [] if experiment == 'baseline' else [
+            {'name': 'SpecAugment', **SPEC_AUGMENT_CONFIG},
+            {'name': 'mixup', **MIXUP_CONFIG},
+        ],
     }
     config_path = result_dir / 'config.json'
     if config_path.exists():
@@ -115,7 +125,7 @@ def run_baseline(data_dir, artifacts_dir, split_path, epochs=12, batch_size=64, 
             raise ValueError('Конфигурация отличается от сохранённой, используйте отдельную папку эксперимента')
         summary_path = result_dir / 'summary.json'
         if summary_path.exists():
-            if (checkpoint_dir / 'best.pt').exists() and (prediction_dir / 'baseline_validation.npz').exists():
+            if (checkpoint_dir / 'best.pt').exists() and (prediction_dir / f'{experiment}_validation.npz').exists():
                 return json.loads(summary_path.read_text())
             summary_path.unlink()
             print('Веса или предсказания отсутствуют, обучение будет выполнено повторно', flush=True)
@@ -153,7 +163,8 @@ def run_baseline(data_dir, artifacts_dir, split_path, epochs=12, batch_size=64, 
         synchronize(device)
         started = time.perf_counter()
         learning_rate = optimizer.param_groups[0]['lr']
-        train_loss = train_epoch(model, train_loader, optimizer, criterion, device)
+        augmentation_rng = np.random.default_rng(seed + 10000 + epoch) if experiment == 'augmented' else None
+        train_loss = train_epoch(model, train_loader, optimizer, criterion, device, augmentation_rng)
         synchronize(device)
         train_seconds = time.perf_counter() - started
         started = time.perf_counter()
@@ -169,7 +180,7 @@ def run_baseline(data_dir, artifacts_dir, split_path, epochs=12, batch_size=64, 
         if auc > best_auc:
             best_auc, best_epoch = auc, epoch + 1
             torch.save({'model': model.state_dict(), 'labels': labels, 'config': config, 'epoch': best_epoch}, checkpoint_dir / 'best.pt')
-            np.savez_compressed(prediction_dir / 'baseline_validation.npz',
+            np.savez_compressed(prediction_dir / f'{experiment}_validation.npz',
                 filenames=records.loc[validation_mask, 'filename'].to_numpy(dtype=str),
                 labels=np.asarray(labels), targets=validation_targets, probabilities=predictions)
             species_roc_auc(validation_targets, predictions, labels).rename_axis('primary_label').to_csv(result_dir / 'species_auc.csv')
@@ -180,7 +191,7 @@ def run_baseline(data_dir, artifacts_dir, split_path, epochs=12, batch_size=64, 
             'best_auc': best_auc, 'best_epoch': best_epoch}, last_path)
         print(f'Epoch {epoch + 1}/{epochs}: train_loss={train_loss:.5f}, val_loss={validation_loss:.5f}, val_auc={auc:.6f}, train={train_seconds:.1f}s, val={validation_seconds:.1f}s', flush=True)
     summary = {
-        'model': 'baseline', 'parameters': parameters, 'epochs': epochs, 'best_epoch': best_epoch,
+        'model': experiment, 'parameters': parameters, 'epochs': epochs, 'best_epoch': best_epoch,
         'validation_roc_auc': best_auc, 'train_seconds': sum(row['train_seconds'] for row in history),
         'validation_seconds': sum(row['validation_seconds'] for row in history),
         'cache_seconds': cache_seconds, 'train_records': len(train_data),
@@ -193,6 +204,18 @@ def run_baseline(data_dir, artifacts_dir, split_path, epochs=12, batch_size=64, 
     return summary
 
 
+def run_baseline(data_dir, artifacts_dir, split_path, epochs=12, batch_size=64, workers=4, seed=42):
+    return run_experiment(data_dir, artifacts_dir, split_path, epochs, batch_size, workers, seed, 'baseline')
+
+
+def run_augmented(data_dir, artifacts_dir, split_path, epochs=12, batch_size=64, workers=4, seed=42):
+    return run_experiment(data_dir, artifacts_dir, split_path, epochs, batch_size, workers, seed, 'augmented')
+
+
 if __name__ == '__main__':
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--experiment', choices=['baseline', 'augmented'], default='baseline')
+    arguments = parser.parse_args()
     project = Path(__file__).resolve().parents[2]
-    run_baseline(project / 'data', project / 'artifacts', project / 'artifacts/splits/train_validation.csv')
+    run_experiment(project / 'data', project / 'artifacts', project / 'artifacts/splits/train_validation.csv',
+                   experiment=arguments.experiment)

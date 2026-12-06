@@ -30,6 +30,9 @@ coverage.xml
 # Ноутбуки
 .ipynb_checkpoints/
 
+# Датасет
+/data/
+
 # Локальные настройки и секреты
 .env
 .env.*

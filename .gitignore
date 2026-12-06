@@ -33,6 +33,10 @@ coverage.xml
 # Датасет
 /data/
 
+# Веса моделей и вычисляемый кэш
+/artifacts/checkpoints/
+/artifacts/cache/
+
 # Локальные настройки и секреты
 .env
 .env.*

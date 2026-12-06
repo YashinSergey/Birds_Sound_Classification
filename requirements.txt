@@ -6,3 +6,4 @@ soundfile==0.13.1
 nbformat==5.11.1
 nbclient==0.10.4
 ipykernel==7.4.0
+scikit-learn==1.9.1

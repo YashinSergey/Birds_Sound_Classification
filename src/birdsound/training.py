@@ -2,7 +2,6 @@ import argparse
 import ast
 import hashlib
 import json
-import random
 import time
 from importlib.metadata import version
 from pathlib import Path
@@ -15,7 +14,7 @@ from torch.utils.data import DataLoader
 
 from birdsound.augmentations import SPEC_AUGMENT_CONFIG, MIXUP_CONFIG, augment_batch
 from birdsound.dataset import SpectrogramDataset, prepare_cache
-from birdsound.metrics import macro_roc_auc, species_roc_auc
+from birdsound.metrics import species_roc_auc
 from birdsound.model import BirdCNN
 from birdsound.pretrained import ImageNetResNet18
 from birdsound.targets import make_targets
@@ -85,8 +84,6 @@ def run_experiment(data_dir, artifacts_dir, split_path, epochs=12, batch_size=64
     if experiment not in {'baseline', 'augmented', 'pretrained'}:
         raise ValueError('Неизвестный эксперимент')
     data_dir, artifacts_dir, split_path = Path(data_dir), Path(artifacts_dir), Path(split_path)
-    random.seed(seed)
-    np.random.seed(seed)
     torch.manual_seed(seed)
     torch.set_num_threads(4)
     device = select_device()
@@ -192,7 +189,8 @@ def run_experiment(data_dir, artifacts_dir, split_path, epochs=12, batch_size=64
         train_seconds = time.perf_counter() - started
         started = time.perf_counter()
         validation_loss, predictions = evaluate(model, validation_loader, validation_targets, criterion, device)
-        auc = macro_roc_auc(validation_targets, predictions, labels)
+        species_scores = species_roc_auc(validation_targets, predictions, labels)
+        auc = float(species_scores.mean())
         synchronize(device)
         validation_seconds = time.perf_counter() - started
         history.append({
@@ -206,7 +204,7 @@ def run_experiment(data_dir, artifacts_dir, split_path, epochs=12, batch_size=64
             np.savez_compressed(prediction_dir / f'{experiment}_validation.npz',
                 filenames=records.loc[validation_mask, 'filename'].to_numpy(dtype=str),
                 labels=np.asarray(labels), targets=validation_targets, probabilities=predictions)
-            species_roc_auc(validation_targets, predictions, labels).rename_axis('primary_label').to_csv(result_dir / 'species_auc.csv')
+            species_scores.rename_axis('primary_label').to_csv(result_dir / 'species_auc.csv')
         pd.DataFrame(history).to_csv(result_dir / 'history.csv', index=False)
         scheduler.step()
         torch.save({'model': model.state_dict(), 'optimizer': optimizer.state_dict(),
@@ -225,18 +223,6 @@ def run_experiment(data_dir, artifacts_dir, split_path, epochs=12, batch_size=64
     last_path.unlink()
     print(json.dumps(summary, indent=2, ensure_ascii=False), flush=True)
     return summary
-
-
-def run_baseline(data_dir, artifacts_dir, split_path, epochs=12, batch_size=64, workers=4, seed=42):
-    return run_experiment(data_dir, artifacts_dir, split_path, epochs, batch_size, workers, seed, 'baseline')
-
-
-def run_augmented(data_dir, artifacts_dir, split_path, epochs=12, batch_size=64, workers=4, seed=42):
-    return run_experiment(data_dir, artifacts_dir, split_path, epochs, batch_size, workers, seed, 'augmented')
-
-
-def run_pretrained(data_dir, artifacts_dir, split_path, epochs=12, batch_size=64, workers=4, seed=42):
-    return run_experiment(data_dir, artifacts_dir, split_path, epochs, batch_size, workers, seed, 'pretrained')
 
 
 if __name__ == '__main__':

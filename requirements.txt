@@ -9,3 +9,5 @@ ipykernel==7.4.0
 scikit-learn==1.9.1
 torch==2.15.0
 torchvision==0.29.2
+kaggle==2.2.5
+six==1.17.0

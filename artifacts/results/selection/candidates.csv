@@ -1,0 +1,7 @@
+model,members,validation_roc_auc,parameters,member_train_minutes
+pretrained,pretrained,0.9477288458910051,11296554,26.427765813900137
+equal_pretrained_baseline,"pretrained, baseline",0.9435940202719986,11513988,34.072276104149935
+equal_pretrained_augmented,"pretrained, augmented",0.9403730081973508,11513988,34.33501215555007
+equal_three,"baseline, augmented, pretrained",0.9389163702997545,11731422,41.97952244579986
+pretrained_augmented,pretrained_augmented,0.9563792928120909,11296554,27.304985644449093
+ensemble_resnet18,"pretrained, pretrained_augmented",0.9581857681464485,22593108,53.73275145834923

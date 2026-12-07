@@ -1,0 +1,2 @@
+ref,fileName,date,description,status,publicScore,privateScore,model,submission_sha256
+59496798,ensemble_resnet18.csv,2026-12-07 14:22:05.300000,"Equal ResNet18 ensemble, with and without augmentation, selected by validation AUC 0.958186",SubmissionStatus.COMPLETE,0.78644,,ensemble_resnet18,7a11cacb47c61abbae0234b11df0d65a0f6ef4b1020bf23cc8f0fa454c79bf57

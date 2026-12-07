@@ -1,0 +1,54 @@
+{
+  "model": "ImageNetResNet18",
+  "epochs": 12,
+  "batch_size": 64,
+  "seed": 42,
+  "learning_rate": 0.001,
+  "weight_decay": 0.0001,
+  "workers": 4,
+  "train_records": 28324,
+  "validation_records": 7225,
+  "split_sha256": "33484a511345c498c2a1e3e0d0fbbb4cd0b71c1d0179bb0012d6ed50b0dbe499",
+  "metadata_sha256": "023e99589600d55089d85d11c7e9bb07abe4a69489114e6d87ecaf56bcd059e9",
+  "torch_version": "2.15.0",
+  "device": "mps",
+  "train_sampling": "one random nonoverlapping 5-second window per recording per epoch",
+  "validation_aggregation": "mean probability over all nonoverlapping 5-second windows",
+  "normalization": "clip log-mel dB to [-80, 20], map to [0, 1], repeat 3 channels, ImageNet mean and std",
+  "loss": "BCEWithLogitsLoss without class weights",
+  "augmentations": [
+    {
+      "name": "SpecAugment",
+      "frequency_masks": 2,
+      "max_frequency_width": 12,
+      "time_masks": 2,
+      "max_time_width": 40,
+      "fill": "mean of each input spectrogram"
+    },
+    {
+      "name": "mixup",
+      "alpha": 0.4,
+      "probability": 0.5
+    }
+  ],
+  "pretrained_weights": "ResNet18_Weights.IMAGENET1K_V1",
+  "weights_url": "https://download.pytorch.org/models/resnet18-f37072fd.pth",
+  "torchvision_version": "0.29.2",
+  "encoder_training": "full fine-tuning",
+  "input_shape": [
+    3,
+    224,
+    224
+  ],
+  "resize": "bilinear 224x224 with antialias, no crop",
+  "image_mean": [
+    0.485,
+    0.456,
+    0.406
+  ],
+  "image_std": [
+    0.229,
+    0.224,
+    0.225
+  ]
+}

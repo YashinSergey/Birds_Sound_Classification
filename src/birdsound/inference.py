@@ -25,7 +25,7 @@ def validate_submission(submission, template):
 
 
 @torch.inference_mode()
-def create_submissions(data_dir, artifacts_dir, checkpoint_dir=None):
+def create_submissions(data_dir, artifacts_dir, checkpoint_dir=None, experiments=('baseline', 'pretrained')):
     data_dir, artifacts_dir = Path(data_dir), Path(artifacts_dir)
     checkpoint_dir = Path(checkpoint_dir) if checkpoint_dir is not None else artifacts_dir / 'checkpoints'
     template = pd.read_csv(data_dir / 'sample_submission.csv')
@@ -36,12 +36,13 @@ def create_submissions(data_dir, artifacts_dir, checkpoint_dir=None):
     torch.set_num_threads(4)
     device = select_device()
     models, summaries = {}, {}
-    for experiment, model_class in [('baseline', BirdCNN), ('pretrained', ImageNetResNet18)]:
+    for experiment in experiments:
         path = checkpoint_dir / experiment / 'best.pt'
         checkpoint = torch.load(path, map_location='cpu', weights_only=True)
         if checkpoint['labels'] != labels:
             raise ValueError(f'Порядок видов checkpoint не совпадает с шаблоном: {experiment}')
-        model = model_class(len(labels), pretrained=False) if experiment == 'pretrained' else model_class(len(labels))
+        model_class = {'BirdCNN': BirdCNN, 'ImageNetResNet18': ImageNetResNet18}[checkpoint['config']['model']]
+        model = model_class(len(labels), pretrained=False) if model_class is ImageNetResNet18 else model_class(len(labels))
         model.load_state_dict(checkpoint['model'])
         models[experiment] = model.to(device).eval()
         summaries[experiment] = {
@@ -99,5 +100,8 @@ def create_submissions(data_dir, artifacts_dir, checkpoint_dir=None):
             'submission_sha256': hashlib.sha256(output_path.read_bytes()).hexdigest(),
             'file': output_path.name,
         })
-    (result_dir / 'inference.json').write_text(json.dumps(summaries, indent=2, ensure_ascii=False) + '\n')
+    summary_path = result_dir / 'inference.json'
+    recorded = json.loads(summary_path.read_text()) if summary_path.exists() else {}
+    recorded.update(summaries)
+    summary_path.write_text(json.dumps(recorded, indent=2, ensure_ascii=False) + '\n')
     return pd.DataFrame(summaries.values())

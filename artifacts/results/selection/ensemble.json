@@ -1,0 +1,19 @@
+{
+  "model": "ensemble_resnet18",
+  "members": [
+    {
+      "model": "pretrained",
+      "weight": 0.5,
+      "submission_sha256": "70b5d181b7b280a2440c3bd207c99302e039de3c8cdf1b2b5cb985d37b0d1f1d"
+    },
+    {
+      "model": "pretrained_augmented",
+      "weight": 0.5,
+      "submission_sha256": "646360d1e7b5f06d9791c8976a42384ee2bc84d29e28aeb9b38063c04cd3fd4a"
+    }
+  ],
+  "validation_roc_auc": 0.9581857681464485,
+  "rows": 792,
+  "species": 234,
+  "submission_sha256": "7a11cacb47c61abbae0234b11df0d65a0f6ef4b1020bf23cc8f0fa454c79bf57"
+}

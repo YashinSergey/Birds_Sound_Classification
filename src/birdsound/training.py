@@ -81,8 +81,10 @@ def evaluate(model, loader, targets, criterion, device):
 
 
 def run_experiment(data_dir, artifacts_dir, split_path, epochs=12, batch_size=64, workers=4, seed=42, experiment='baseline'):
-    if experiment not in {'baseline', 'augmented', 'pretrained'}:
+    if experiment not in {'baseline', 'augmented', 'pretrained', 'pretrained_augmented'}:
         raise ValueError('Неизвестный эксперимент')
+    use_pretrained = experiment in {'pretrained', 'pretrained_augmented'}
+    use_augmentations = experiment in {'augmented', 'pretrained_augmented'}
     data_dir, artifacts_dir, split_path = Path(data_dir), Path(artifacts_dir), Path(split_path)
     torch.manual_seed(seed)
     torch.set_num_threads(4)
@@ -117,12 +119,12 @@ def run_experiment(data_dir, artifacts_dir, split_path, epochs=12, batch_size=64
         'validation_aggregation': 'mean probability over all nonoverlapping 5-second windows',
         'normalization': 'clip log-mel dB to [-80, 20], then (x + 30) / 30',
         'loss': 'BCEWithLogitsLoss without class weights',
-        'augmentations': [] if experiment != 'augmented' else [
+        'augmentations': [] if not use_augmentations else [
             {'name': 'SpecAugment', **SPEC_AUGMENT_CONFIG},
             {'name': 'mixup', **MIXUP_CONFIG},
         ],
     }
-    if experiment == 'pretrained':
+    if use_pretrained:
         config.update({
             'model': 'ImageNetResNet18',
             'pretrained_weights': 'ResNet18_Weights.IMAGENET1K_V1',
@@ -152,7 +154,7 @@ def run_experiment(data_dir, artifacts_dir, split_path, epochs=12, batch_size=64
     train_data = SpectrogramDataset(records.loc[train_mask], train_targets, cache_dir, window_counts[train_mask], True, seed)
     validation_data = SpectrogramDataset(records.loc[validation_mask], validation_targets, cache_dir, window_counts[validation_mask], False, seed)
     validation_loader = DataLoader(validation_data, batch_size=batch_size, shuffle=False, num_workers=workers)
-    if experiment == 'pretrained':
+    if use_pretrained:
         torch.hub.set_dir(str(artifacts_dir / 'cache/torch'))
         model = ImageNetResNet18(len(labels)).to(device)
     else:
@@ -183,7 +185,7 @@ def run_experiment(data_dir, artifacts_dir, split_path, epochs=12, batch_size=64
         synchronize(device)
         started = time.perf_counter()
         learning_rate = optimizer.param_groups[0]['lr']
-        augmentation_rng = np.random.default_rng(seed + 10000 + epoch) if experiment == 'augmented' else None
+        augmentation_rng = np.random.default_rng(seed + 10000 + epoch) if use_augmentations else None
         train_loss = train_epoch(model, train_loader, optimizer, criterion, device, augmentation_rng)
         synchronize(device)
         train_seconds = time.perf_counter() - started
@@ -227,7 +229,7 @@ def run_experiment(data_dir, artifacts_dir, split_path, epochs=12, batch_size=64
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()
-    parser.add_argument('--experiment', choices=['baseline', 'augmented', 'pretrained'], default='baseline')
+    parser.add_argument('--experiment', choices=['baseline', 'augmented', 'pretrained', 'pretrained_augmented'], default='baseline')
     arguments = parser.parse_args()
     project = Path(__file__).resolve().parents[2]
     run_experiment(project / 'data', project / 'artifacts', project / 'artifacts/splits/train_validation.csv',

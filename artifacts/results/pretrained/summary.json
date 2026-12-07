@@ -1,0 +1,15 @@
+{
+  "model": "pretrained",
+  "parameters": 11296554,
+  "epochs": 12,
+  "best_epoch": 11,
+  "validation_roc_auc": 0.9477288458910051,
+  "train_seconds": 1585.6659488340083,
+  "validation_seconds": 886.935841582992,
+  "cache_seconds": 11.957405832989025,
+  "train_records": 28324,
+  "validation_records": 7225,
+  "validation_windows": 42484,
+  "evaluated_species": 195,
+  "device": "mps"
+}

@@ -4,6 +4,7 @@ import hashlib
 import json
 import random
 import time
+from importlib.metadata import version
 from pathlib import Path
 
 import numpy as np
@@ -16,6 +17,7 @@ from birdsound.augmentations import SPEC_AUGMENT_CONFIG, MIXUP_CONFIG, augment_b
 from birdsound.dataset import SpectrogramDataset, prepare_cache
 from birdsound.metrics import macro_roc_auc, species_roc_auc
 from birdsound.model import BirdCNN
+from birdsound.pretrained import ImageNetResNet18
 from birdsound.targets import make_targets
 
 
@@ -38,7 +40,7 @@ def train_epoch(model, loader, optimizer, criterion, device, augmentation_rng=No
     model.train()
     total_loss = 0.0
     total = 0
-    for features, targets, _ in loader:
+    for batch_index, (features, targets, _) in enumerate(loader, 1):
         features, targets = features.to(device), targets.to(device)
         if augmentation_rng is not None:
             features, targets = augment_batch(features, targets, augmentation_rng)
@@ -51,6 +53,8 @@ def train_epoch(model, loader, optimizer, criterion, device, augmentation_rng=No
         optimizer.step()
         total_loss += loss.item() * len(features)
         total += len(features)
+        if batch_index % 200 == 0:
+            print(f'Train batches: {batch_index}/{len(loader)}', flush=True)
     return total_loss / total
 
 
@@ -61,7 +65,7 @@ def evaluate(model, loader, targets, criterion, device):
     counts = np.zeros(len(targets), dtype=np.int64)
     total_loss = 0.0
     total = 0
-    for features, window_targets, records in loader:
+    for batch_index, (features, window_targets, records) in enumerate(loader, 1):
         logits = model(features.to(device))
         loss = criterion(logits, window_targets.to(device))
         probabilities = logits.sigmoid().cpu().numpy()
@@ -69,6 +73,8 @@ def evaluate(model, loader, targets, criterion, device):
         np.add.at(counts, records.numpy(), 1)
         total_loss += loss.item() * len(features)
         total += len(features)
+        if batch_index % 300 == 0:
+            print(f'Validation batches: {batch_index}/{len(loader)}', flush=True)
     if (counts == 0).any():
         raise ValueError('Некоторые записи не получили предсказаний')
     predictions = (sums / counts[:, None]).astype(np.float32)
@@ -76,7 +82,7 @@ def evaluate(model, loader, targets, criterion, device):
 
 
 def run_experiment(data_dir, artifacts_dir, split_path, epochs=12, batch_size=64, workers=4, seed=42, experiment='baseline'):
-    if experiment not in {'baseline', 'augmented'}:
+    if experiment not in {'baseline', 'augmented', 'pretrained'}:
         raise ValueError('Неизвестный эксперимент')
     data_dir, artifacts_dir, split_path = Path(data_dir), Path(artifacts_dir), Path(split_path)
     random.seed(seed)
@@ -114,11 +120,24 @@ def run_experiment(data_dir, artifacts_dir, split_path, epochs=12, batch_size=64
         'validation_aggregation': 'mean probability over all nonoverlapping 5-second windows',
         'normalization': 'clip log-mel dB to [-80, 20], then (x + 30) / 30',
         'loss': 'BCEWithLogitsLoss without class weights',
-        'augmentations': [] if experiment == 'baseline' else [
+        'augmentations': [] if experiment != 'augmented' else [
             {'name': 'SpecAugment', **SPEC_AUGMENT_CONFIG},
             {'name': 'mixup', **MIXUP_CONFIG},
         ],
     }
+    if experiment == 'pretrained':
+        config.update({
+            'model': 'ImageNetResNet18',
+            'pretrained_weights': 'ResNet18_Weights.IMAGENET1K_V1',
+            'weights_url': 'https://download.pytorch.org/models/resnet18-f37072fd.pth',
+            'torchvision_version': version('torchvision'),
+            'encoder_training': 'full fine-tuning',
+            'input_shape': [3, 224, 224],
+            'normalization': 'clip log-mel dB to [-80, 20], map to [0, 1], repeat 3 channels, ImageNet mean and std',
+            'resize': 'bilinear 224x224 with antialias, no crop',
+            'image_mean': [0.485, 0.456, 0.406],
+            'image_std': [0.229, 0.224, 0.225],
+        })
     config_path = result_dir / 'config.json'
     if config_path.exists():
         if json.loads(config_path.read_text()) != config:
@@ -136,7 +155,11 @@ def run_experiment(data_dir, artifacts_dir, split_path, epochs=12, batch_size=64
     train_data = SpectrogramDataset(records.loc[train_mask], train_targets, cache_dir, window_counts[train_mask], True, seed)
     validation_data = SpectrogramDataset(records.loc[validation_mask], validation_targets, cache_dir, window_counts[validation_mask], False, seed)
     validation_loader = DataLoader(validation_data, batch_size=batch_size, shuffle=False, num_workers=workers)
-    model = BirdCNN(len(labels)).to(device)
+    if experiment == 'pretrained':
+        torch.hub.set_dir(str(artifacts_dir / 'cache/torch'))
+        model = ImageNetResNet18(len(labels)).to(device)
+    else:
+        model = BirdCNN(len(labels)).to(device)
     with torch.no_grad():
         prevalence = torch.from_numpy(train_targets.mean(axis=0)).clamp(0.0001, 0.9999)
         model.classifier.bias.copy_(torch.logit(prevalence).to(device))
@@ -212,9 +235,13 @@ def run_augmented(data_dir, artifacts_dir, split_path, epochs=12, batch_size=64,
     return run_experiment(data_dir, artifacts_dir, split_path, epochs, batch_size, workers, seed, 'augmented')
 
 
+def run_pretrained(data_dir, artifacts_dir, split_path, epochs=12, batch_size=64, workers=4, seed=42):
+    return run_experiment(data_dir, artifacts_dir, split_path, epochs, batch_size, workers, seed, 'pretrained')
+
+
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()
-    parser.add_argument('--experiment', choices=['baseline', 'augmented'], default='baseline')
+    parser.add_argument('--experiment', choices=['baseline', 'augmented', 'pretrained'], default='baseline')
     arguments = parser.parse_args()
     project = Path(__file__).resolve().parents[2]
     run_experiment(project / 'data', project / 'artifacts', project / 'artifacts/splits/train_validation.csv',
